@@ -1,0 +1,117 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OMC PO and Ethanol Dispatch Tracking</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font:13px "Segoe UI",system-ui,sans-serif;background:#e9eef3;color:#1d2b3a}
+header{background:#0b2a4a;color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;border-bottom:4px solid #0f8b8d}h1{font-size:19px;margin:0}
+main{padding:12px;display:grid;gap:12px;grid-template-columns:repeat(12,minmax(0,1fr))}
+.card{background:#fff;border:1px solid #d5dee8;border-radius:6px;padding:10px;grid-column:span 4;min-width:0}.w12{grid-column:span 12}.w6{grid-column:span 6}
+h2{font-size:14px;margin:0 0 8px;color:#0b2a4a}
+#filters{display:flex;flex-wrap:wrap;gap:8px}label{font-size:11px;color:#5d6d7e;display:grid;gap:2px}select,input,button{font:inherit;padding:4px 6px;border:1px solid #bcc9d6;border-radius:4px;background:#fff;color:#1d2b3a}button{cursor:pointer}
+.kpis{grid-column:span 12;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.kpi{background:#0b2a4a;color:#fff;border-radius:6px;padding:10px;border-left:5px solid #7cc4e8;cursor:pointer}.kpi b{display:block;font-size:22px}.kpi.t{background:#0f6e70}
+.chart{position:relative;height:210px}.scroll{overflow:auto;max-height:320px}
+table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:5px 8px;border-bottom:1px solid #e3e9f0;text-align:right}th{background:#dcebf7;position:sticky;top:0}th.l,td.l{text-align:left}
+tr[data-k]{cursor:pointer}tr[data-k]:hover{background:#eef7fc}tr.g td{background:#eef1f4;font-weight:600}
+td input{width:62px;text-align:right}
+.tag{padding:2px 7px;border-radius:9px}.ok{background:#d6f0e0;color:#146c3a}.mid{background:#fff0c7;color:#7a5600}.bad{background:#fbdada;color:#a11d1d}
+#note{grid-column:span 12;padding:8px 12px;border-radius:6px;background:#fff0c7}
+@media(max-width:1000px){.card,.w6{grid-column:span 12}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body>
+<header><h1>OMC PO and Ethanol Dispatch Tracking</h1><div><input type="file" id="file" accept=".xlsx,.xls,.csv" aria-label="Load Excel or CSV"> <button id="reset">Reset filters</button></div></header>
+<main>
+<div class="card w12" id="filters"></div>
+<div id="note"></div>
+<div class="kpis" id="kpis"></div>
+<div class="card"><h2>Dispatch Qty vs pending (PO)</h2><div class="chart"><canvas id="c1"></canvas></div></div>
+<div class="card"><h2>Quarter-wise PO, Dispatch Qty, pending</h2><div class="chart"><canvas id="c2"></canvas></div></div>
+<div class="card"><h2>OMC PO, Dispatch Qty, pending</h2><div class="chart"><canvas id="c3"></canvas></div></div>
+<div class="card w6"><h2>Daily dispatch (KL)</h2><div class="chart"><canvas id="c4"></canvas></div></div>
+<div class="card w6"><h2>Terminal Dispatch Qty (KL, by status)</h2><div class="chart"><canvas id="c5"></canvas></div></div>
+<div class="card w6"><h2>OMC fulfilment</h2><div class="scroll" id="omc"></div></div>
+<div class="card w6"><h2>Quarter summary</h2><div class="scroll" id="qtr"></div></div>
+<div class="card w12"><h2>OMC and monthly dispatch details (enter PO KL per quarter; click a row to drill down)</h2><div class="scroll" id="po"></div></div>
+<div class="card w6"><h2>Transporter tracking</h2><div class="scroll" id="tr"></div></div>
+<div class="card w6"><h2 id="ph"></h2><div class="scroll" id="prev"></div></div>
+<div class="card w12"><h2>Truck drill-down and delays</h2><div class="scroll" id="all"></div></div>
+</main>
+<script>
+const SEED=[["2026-12-15","KA687179","GBRPL(OUTSIDE)","IOCL Cochin Terminal","71624667",40,3124744.0,"Q1","2026-12-21","Delivered"],["2026-12-18","KA685679","GBRPL","HPCL HASSAN ","5400493274",40,2929003.0,"Q1","2026-12-20","Delivered"],["2026-12-18","KA687166","GBRPL","HPCL HASSAN ","5400493274",40,2929003.0,"Q1","2026-12-20","Delivered"],["2026-12-18","KA687176","GBRPL","HPCL HASSAN ","5400493274",40,2929003.0,"Q1","2026-12-20","Delivered"],["2026-12-18","KA687167","GBRPL(OUTSIDE)","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-22","Delivered"],["2026-12-19","KA687178","GBRPL(OUTSIDE)","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-23","Delivered"],["2026-12-19","KA687171","GBRPL(OUTSIDE)","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-22","Delivered"],["2026-12-19","KA685673","GBRPL","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-22","Delivered"],["2026-12-19","KA685672","GBRPL","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-22","Delivered"],["2026-12-19","KA685674","GBRPL","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-22","Delivered"],["2026-12-19","KA685677","GBRPL","BPCL COCHIN","4512131391",40,2993177.0,"Q1","2026-12-22","Delivered"],["2026-12-19","KA685680","GBRPL","BPCL COCHIN","4512131391",40,2993177.0,"Q1","2026-12-22","Delivered"],["2026-12-19","KA685676","GBRPL","IOCL CELL HASSAN","72913222",40,2993177.0,"Q1","","At Gate"],["2026-12-19","KA685675","GBRPL","IOCL CELL HASSAN","72913222",40,2929003.0,"Q1","","At Gate"],["2026-12-19","KA685678","GBRPL","MRPL KHOZIKODE","5800000072",40,2963404.0,"Q1","","In-Transit"],["2026-12-21","KA687177","GBRPL(OUTSIDE)","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-24","Delivered"],["2026-12-21","KA685679","GBRPL","IOCL COCHIN","72909415",40,2993177.0,"Q1","","In-Transit"],["2026-12-21","KA687166","GBRPL","IOCL CELL HASSAN","72913222",40,2929003.0,"Q1","","In-Transit"],["2026-12-21","KA687176","GBRPL","IOCL COCHIN","72909415",40,2993177.0,"Q1","","In-Transit"],["2026-12-21","KA685681","GBRPL","HPCL COCHIN","5400493273",40,2993177.0,"Q1","2026-12-24","Delivered"],["2026-12-21","KA01AM5631","VIJAY ROAD LINES","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-24","Delivered"],["2026-12-21","KA01AM3085","VIJAY ROAD LINES","IOCL COCHIN","72909415",40,2993177.0,"Q1","2026-12-24","Delivered"],["2026-12-21","KA01AN1576","VIJAY ROAD LINES","BPCL COCHIN","4512131391",40,2993177.0,"Q1","2026-12-24","Delivered"],["2026-12-21","KA22AA3760","BMND LOGISTICS","BPCL COCHIN","4512131391",40,2993177.0,"Q1","2026-12-23","Delivered"],["2026-12-21","KA48A6213","BMND LOGISTICS","BPCL COCHIN","4512131391",40,2993177.0,"Q1","2026-12-23","Delivered"],["2026-12-21","KA28AB0011","BMND LOGISTICS","BPCL COCHIN","4512131391",40,2993177.0,"Q1","","In-Transit"],["2026-12-21","KA22AA2450","BMND LOGISTICS","HPCL HASSAN ","5400493274",40,2929003.0,"Q1","2026-12-23","Delivered"],["2026-12-22","KA48A2809","BMND LOGISTICS","BPCL COCHIN","4512131391",40,2993177.0,"Q1","","In-Transit"],["2026-12-22","KA22AB1121","BMND LOGISTICS","BPCL COCHIN","4512131391",40,2993177.0,"Q1","","In-Transit"],["2026-12-22","KA22AB4377","BMND LOGISTICS","BPCL COCHIN","4512131391",40,2993177.0,"Q1","","In-Transit"],["2026-12-22","KA48A2299","BMND LOGISTICS","MRPL KHOZIKODE","5800000072",40,2963404.0,"Q1","","In-Transit"],["2026-12-22","KA29C7987","BMND LOGISTICS","HPCL COCHIN","5400493273",40,2993177.0,"Q1","","In-Transit"],["2026-12-22","KA01AM5629","VIJAY ROAD LINES","HPCL COCHIN","5400493273",40,2993177.0,"Q1","","In-Transit"],["2026-12-22","KA01AN1575","VIJAY ROAD LINES","HPCL COCHIN","5400493273",40,2993177.0,"Q1","","In-Transit"],["2026-12-22","KA01AM5953","VIJAY ROAD LINES","HPCL HASSAN ","5400493274",40,2929003.0,"Q1","","At Gate"],["2026-12-23","KA687163","GBRPL(OUTSIDE)","IOCL COCHIN","72909415",40,2993177.0,"Q1","","In-Transit"],["2026-12-23","KA687175","GBRPL(OUTSIDE)","IOCL COCHIN","72909415",40,2993177.0,"Q1","","In-Transit"],["2026-12-23","KA687164","GBRPL(OUTSIDE)","IOCL COCHIN","72909415",40,2993177.0,"Q1","","In-Transit"],["2026-12-23","KA28AA5879","BMND LOGISTICS","BPCL COCHIN","4512131391",40,2993177.0,"Q1","","In-Transit"],["2026-12-23","KA22AA9900","BMND LOGISTICS","MRPL KHOZIKODE","5800000072",40,2963404.0,"Q1","","In-Transit"],["2026-12-23","KA48A3110","BMND LOGISTICS","HPCL HASSAN ","5400493274",40,2929003.0,"Q1","","At Gate"],["2026-12-23","KA01AM5950","VIJAY ROAD LINES","HPCL HASSAN ","5400493274",40,2929003.0,"Q1","","At Gate"],["2026-12-23","KA01AQ8416","VIJAY ROAD LINES","HPCL HASSAN ","5400493274",40,2929003.0,"Q1","","At Gate"],["2026-12-23","KA01AQ9207","VIJAY ROAD LINES","HPCL COCHIN","5400493273",40,2993177.0,"Q1","","In-Transit"],["2026-12-24","KA685677","GBRPL","IOCL COCHIN","72909415",40,2993177.0,"Q1","","In-Transit"],["2026-12-24","KA685680","GBRPL","IOCL COCHIN","72909415",40,2993177.0,"Q1","","In-Transit"],["2026-12-24","KA687179","GBRPL","IOCL COCHIN","72909415",40,2993177.0,"Q1","","In-Transit"],["2026-12-24","KA685672","GBRPL","IOCL CELL HASSAN","72913222",40,2929003.0,"Q1","","In-Transit"],["2026-12-24","KA685673","GBRPL","HPCL HASSAN ","5400493274 R",40,2570323.0,"Q1","","At Gate"],["2026-12-24","KA01AN8193","VIJAY ROAD LINES","BPCL COCHIN","4512131391",40,2993177.0,"Q1","","In-Transit"]];
+const $=id=>document.getElementById(id),ST=['Delivered','In-Transit','At Gate'],COL=['#0f8b8d','#7cc4e8','#9aa7b4'],QS=['Q1','Q2','Q3','Q4'];
+const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>n==null?'—':Math.round(n).toLocaleString('en-IN');
+const day=s=>s?new Date(s+'T00:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'2-digit',timeZone:'UTC'}):'—';
+const sum=a=>a.reduce((t,r)=>t+r.qty,0),uniq=a=>[...new Set(a)].filter(Boolean).sort();
+const now=new Date(),TODAY=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+let rows=[],PO={},F={},charts={};
+try{PO=JSON.parse(localStorage.getItem('omcPO'))||{}}catch(e){}
+function iso(v){if(typeof v=='number')return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);
+ let s=String(v||'').trim(),m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);if(m)return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+ return /^\d{4}-\d\d-\d\d/.test(s)?s.slice(0,10):''}
+function clean(o){let t=String(o.terminal||'').trim().replace(/\s+/g,' ').toUpperCase().replace('IOCL COCHIN TERMINAL','IOCL COCHIN');
+ let s=String(o.status||'').toLowerCase();
+ return {...o,terminal:t,omc:String(o.omc||t.split(' ')[0]),po:String(o.po||'').trim(),qty:+o.qty||0,amt:+o.amt||0,status:s.includes('deliv')?'Delivered':s.includes('gate')?'At Gate':'In-Transit',month:o.date.slice(0,7),q:String(o.q||'').trim().toUpperCase()||'Q'+(Math.floor(((+o.date.slice(5,7)+8)%12)/3)+1)}}
+const FIL=[['from','From date'],['to','To date'],['omc','OMC'],['terminal','Terminal'],['q','Quarter'],['transporter','Transporter'],['month','Month'],['status','Status'],['po','PO number']];
+function buildFilters(){$('filters').innerHTML=FIL.map(([k,n])=>`<label>${n}${k=='from'||k=='to'?`<input type="date" data-f="${k}" value="${F[k]||''}">`:`<select data-f="${k}"><option value="">All</option>${(k=='q'?QS:k=='status'?ST:uniq(rows.map(r=>r[k]))).map(v=>`<option ${F[k]==v?'selected':''}>${esc(v)}</option>`).join('')}</select>`}</label>`).join('')}
+const match=(r,keys)=>keys.every(k=>!F[k]||(k=='from'?r.date>=F[k]:k=='to'?r.date<=F[k]:r[k]==F[k]));
+const drill=(k,v)=>{F[k]=F[k]==v?'':v;buildFilters();render()};
+const LABELS={id:'labels',afterDatasetsDraw(c){const x=c.ctx,round=c.config.type=='doughnut',stack=c.options.scales?.x?.stacked,tot=[];x.save();x.font='600 11px Segoe UI,sans-serif';x.textAlign='center';x.textBaseline='middle';
+ c.data.datasets.forEach((d,i)=>{if(!c.isDatasetVisible(i))return;const sumAll=d.data.reduce((a,b)=>a+(b||0),0);c.getDatasetMeta(i).data.forEach((el,j)=>{const v=d.data[j];if(!v)return;
+  if(round){const p=el.tooltipPosition();x.fillStyle='#fff';x.fillText(fmt(v)+' KL',p.x,p.y-7);x.fillText((v/sumAll*100).toFixed(1)+'%',p.x,p.y+7);return}
+  const e=el.getProps(['x','y','base','width'],true);
+  if(stack){tot[j]={x:e.x,y:Math.min(tot[j]?.y??e.y,e.y),v:(tot[j]?.v||0)+v};if(e.base-e.y>13){x.fillStyle=i?'#10202f':'#fff';x.fillText(fmt(v),e.x,(e.y+e.base)/2)}return}
+  x.fillStyle='#1d2b3a';if(e.width<30){x.save();x.translate(e.x,e.y-4);x.rotate(-Math.PI/2);x.textAlign='left';x.fillText(fmt(v),0,0);x.restore()}else x.fillText(fmt(v),e.x,e.y-8)})});
+ x.fillStyle='#0b2a4a';tot.forEach(t=>t&&x.fillText(fmt(t.v),t.x,t.y-8));x.restore()}};
+function chart(id,type,labels,datasets,key,stack){charts[id]?.destroy();charts[id]=new Chart($(id),{type,plugins:[LABELS],data:{labels,datasets},options:{maintainAspectRatio:false,plugins:{legend:{position:'bottom'},tooltip:{callbacks:type=='doughnut'?{label:c=>{let t=c.dataset.data.reduce((a,b)=>a+b,0);return `${c.label}: ${fmt(c.raw)} KL (${(c.raw/t*100).toFixed(1)}%)`}}:{}}},scales:type=='doughnut'?{}:{x:{stacked:stack},y:{stacked:stack,beginAtZero:true,grace:'18%'}},onClick:(e,a)=>{if(a.length&&key)drill(key,key=='date'?null:labels[a[0].index])}}})}
+const ds=(label,data,i)=>({label,data,backgroundColor:['#0b2a4a','#0f8b8d','#9aa7b4','#7cc4e8'][i]});
+const table=(head,body,L=1)=>`<table><tr>${head.map((h,i)=>`<th class="${i<L?'l':''}">${h}</th>`).join('')}</tr>${body||`<tr><td class="l" colspan="${head.length}">No records match these filters.</td></tr>`}</table>`;
+const tr=(cells,L=1,at='')=>`<tr ${at}>${cells.map((c,i)=>`<td class="${i<L?'l':''}">${c}</td>`).join('')}</tr>`;
+const tag=s=>`<span class="tag ${s=='Delivered'?'ok':s=='At Gate'?'mid':'bad'}" ${s=='In-Transit'?'style="background:#dcebf7;color:#0b2a4a"':''}>${s}</span>`;
+const pct=(d,p)=>p?`<span class="tag ${d/p>=.9?'ok':d/p>=.5?'mid':'bad'}">${(d/p*100).toFixed(1)}%</span>`:'—';
+function render(){
+ const view=rows.filter(r=>match(r,FIL.map(f=>f[0]))),base=rows.filter(r=>match(r,['omc','terminal','q','po']));
+ const groups=uniq(base.map(r=>r.po)).map(po=>{const a=base.filter(r=>r.po==po),omc=a[0].omc;
+  const alloc=QS.map((q,i)=>+(PO[po]?.[i]||0));
+  const P=alloc.reduce((t,v,i)=>t+(!F.q||F.q==QS[i]?v:0),0),D=sum(a);
+  return {po,omc,a,alloc,P,D,set:P>0,term:uniq(a.map(r=>r.terminal)).join(', ')}});
+ const roll=g=>{const s=g.filter(x=>x.set),P=s.reduce((t,x)=>t+x.P,0),sd=s.reduce((t,x)=>t+x.D,0);return {P:s.length?P:null,D:g.reduce((t,x)=>t+x.D,0),sd,B:s.length?s.reduce((t,x)=>t+Math.max(x.P-x.D,0),0):null}};
+ const T=roll(groups),missing=groups.filter(g=>!g.set).length,n=s=>view.filter(r=>r.status==s).length;
+ $('note').hidden=!missing;
+ $('note').textContent=`${missing} PO(s) have no PO quantity for this selection. Enter Q1–Q4 KL in the details table; PO, pending and fulfilment figures cover only POs with quantities.`;
+ $('kpis').innerHTML=[['Total PO (KL)',fmt(T.P)],['Dispatch Qty (KL)',fmt(T.D)],['Pending PO (KL)',fmt(T.B)],['In-Transit trucks',n(ST[1]),ST[1]],['At-Gate trucks',n(ST[2]),ST[2]],['Delivered trucks',n(ST[0]),ST[0]],['Total trucks',view.length,'']].map(([a,v,s])=>`<div class="kpi ${s!=null?'t':''}" ${s!=null?`data-s="${s}"`:''}>${a}<b>${v}</b></div>`).join('');
+ chart('c1','doughnut',['Dispatch Qty','Pending'],[{data:T.P?[T.sd,T.B]:[T.D,0],backgroundColor:[COL[0],'#9aa7b4']}]);
+ const qv=QS.map((q,i)=>{const P=groups.reduce((t,g)=>t+(!F.q||F.q==q?g.alloc[i]:0),0),D=sum(base.filter(r=>r.q==q));return {q,P,D,B:P?groups.reduce((t,g)=>t+(g.alloc[i]?Math.max(g.alloc[i]-sum(g.a.filter(r=>r.q==q)),0):0),0):null}});
+ chart('c2','bar',QS,[ds('PO',qv.map(x=>x.P),0),ds('Dispatch Qty',qv.map(x=>x.D),1),ds('Pending',qv.map(x=>x.B),2)],'q');
+ const omcs=uniq(base.map(r=>r.omc)),ov=omcs.map(o=>roll(groups.filter(g=>g.omc==o)));
+ chart('c3','bar',omcs,[ds('PO',ov.map(x=>x.P),0),ds('Dispatch Qty',ov.map(x=>x.D),1),ds('Pending',ov.map(x=>x.B),2)],'omc');
+ const days=uniq(view.map(r=>r.date));
+ chart('c4','bar',days.map(day),[ds('Dispatch Qty',days.map(d=>sum(view.filter(r=>r.date==d))),0)]);
+ charts.c4.options.onClick=(e,a)=>{if(a.length){const d=days[a[0].index],off=F.from==d&&F.to==d;F.from=F.to=off?'':d;buildFilters();render()}};
+ const ts=uniq(view.map(r=>r.terminal));
+ chart('c5','bar',ts,ST.map((s,i)=>({label:s,backgroundColor:COL[i],data:ts.map(t=>sum(view.filter(r=>r.terminal==t&&r.status==s)))})),'terminal',true);
+ $('omc').innerHTML=table(['OMC','PO KL','Dispatch Qty','Pending','Fulfilment'],omcs.map((o,i)=>tr([esc(o),fmt(ov[i].P),fmt(ov[i].D),fmt(ov[i].B),pct(ov[i].sd,ov[i].P)],1,`data-k="omc" data-v="${esc(o)}"`)).join(''));
+ $('qtr').innerHTML=table(['Quarter','PO allocation','Dispatch Qty','Pending'],qv.map(x=>tr([x.q,x.P?fmt(x.P):'—',fmt(x.D),fmt(x.B)])).join(''));
+ const months=uniq(view.map(r=>r.month));
+ $('po').innerHTML=table(['Source','OMC','Terminal','PO number',...QS.map(q=>q+' PO'),...months.map(m=>'Dispatch '+day(m+'-01').slice(3)),'Dispatch Qty','Balance'],groups.map(g=>tr([esc(g.a[0].source||'GBRPL'),esc(g.omc),esc(g.term),esc(g.po),...g.alloc.map((v,i)=>`<input type="number" min="0" aria-label="${esc(g.po)} ${QS[i]}" data-po="${esc(g.po)}" data-i="${i}" value="${v||''}">`),...months.map(m=>fmt(sum(view.filter(r=>r.po==g.po&&r.month==m)))),fmt(g.D),g.set?`<span class="tag ${g.D>g.P?'bad':g.D/g.P>=.9?'ok':'mid'}">${fmt(g.P-g.D)}</span>`:'—'],4,`data-k="po" data-v="${esc(g.po)}"`)).join(''),4);
+ $('tr').innerHTML=table(['Status','OMC','Terminal','Transporter','Trucks','KL','Invoice ₹'],ST.map(s=>{const a=view.filter(r=>r.status==s);if(!a.length)return '';
+  return `<tr class="g"><td class="l" colspan="4">${tag(s)} total</td><td>${a.length}</td><td>${fmt(sum(a))}</td><td>${fmt(a.reduce((t,r)=>t+r.amt,0))}</td></tr>`+uniq(a.map(r=>[r.omc,r.terminal,r.transporter].join('|'))).map(k=>{const g=a.filter(r=>[r.omc,r.terminal,r.transporter].join('|')==k),x=g[0];return tr([s,esc(x.omc),esc(x.terminal),esc(x.transporter),g.length,fmt(sum(g)),fmt(g.reduce((t,r)=>t+r.amt,0))],4,`data-k="transporter" data-v="${esc(x.transporter)}"`)}).join('')}).join(''),4);
+ const nd=rows.filter(r=>match(r,['omc','terminal','q','transporter','status','po'])),y=uniq(nd.map(r=>r.date)).filter(d=>F.to?d<=F.to:d<TODAY).pop(),yr=nd.filter(r=>r.date==y);
+ $('ph').textContent=y?`Previous day dispatch (${day(y)}): ${yr.length} truck${yr.length==1?'':'s'}, ${fmt(sum(yr))} KL`:'Previous day dispatch: no earlier data';
+ $('prev').innerHTML=table(['Dispatch date','Truck','OMC','Terminal','KL','Status'],yr.map(r=>tr([day(r.date),esc(r.veh),esc(r.omc),esc(r.terminal),r.qty,tag(r.status)],4)).join(''),4);
+ const age=r=>Math.round((Date.parse(TODAY)-Date.parse(r.date))/864e5);
+ $('all').innerHTML=table(['Truck','Dispatched','OMC','Terminal','Transporter','PO number','KL','Status','Delivered on','Days open'],[...view].sort((a,b)=>a.date.localeCompare(b.date)).map(r=>tr([esc(r.veh),day(r.date),esc(r.omc),esc(r.terminal),esc(r.transporter),esc(r.po),r.qty,tag(r.status),day(r.delivered),r.status=='Delivered'?'—':`<span class="tag ${age(r)>2?'bad':'mid'}">${age(r)}${age(r)>2?' delayed':''}</span>`],6)).join(''),6);
+}
+document.addEventListener('change',async e=>{const t=e.target;
+ if(t.dataset.f){F[t.dataset.f]=t.value;render()}
+ else if(t.dataset.po){(PO[t.dataset.po]??=[])[t.dataset.i]=Math.max(+t.value,0);try{localStorage.setItem('omcPO',JSON.stringify(PO))}catch(e){}render()}
+ else if(t.id=='file'&&t.files[0]){try{const f=t.files[0],wb=XLSX.read(await f.arrayBuffer(),{type:'array',raw:/\.csv$/i.test(f.name)});
+  const data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}).map(o=>{const k={};for(const i in o)k[i.trim().toUpperCase()]=o[i];return k});
+  const need=['DATE','VEH NO','TRANSPORTER NAME','TERIMINAL','PO NOS','QTY','TRUCK STATUS'],lack=need.filter(c=>!(c in(data[0]||{})));if(lack.length)throw Error('Missing columns: '+lack.join(', '));
+  const next=data.filter(k=>iso(k.DATE)).map(k=>clean({date:iso(k.DATE),veh:k['VEH NO'],transporter:String(k['TRANSPORTER NAME']).trim(),terminal:k.TERIMINAL,po:k['PO NOS'],qty:k.QTY,amt:k['INVOICE AMOUNT'],q:k.QUARTERS,delivered:iso(k['DELIVERY DATE']),status:k['TRUCK STATUS'],omc:k['OMC NAME'],source:k.SOURCE}));
+  if(!next.length)throw Error('No rows with a readable date.');rows=next;F={};buildFilters();render()}catch(err){alert('Could not load the file. '+err.message)}}});
+document.addEventListener('click',e=>{if(e.target.tagName=='INPUT')return;const k=e.target.closest('[data-s]'),r=e.target.closest('[data-k]');
+ if(k){F.status=k.dataset.s;buildFilters();render()}else if(r)drill(r.dataset.k,r.dataset.v)});
+$('reset').onclick=()=>{F={};buildFilters();render()};
+rows=SEED.map(a=>clean(Object.fromEntries('date veh transporter terminal po qty amt q delivered status'.split(' ').map((k,i)=>[k,a[i]]))));
+buildFilters();render();
+</script></body></html>
